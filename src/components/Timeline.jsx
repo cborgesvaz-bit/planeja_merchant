@@ -11,18 +11,20 @@ export function Timeline({tasks,setTasks,iStatus={},setIStatus}){
   const[fGrupo,setFGrupo]=useState([]);
   const[collapsed,setCollapsed]=useState(new Set());
   const initRef=useRef(false);
+  const[zoom,setZoom]=useState(()=>{const z=parseFloat(localStorage.getItem('tl_zoom'));return z>0?z:1;});
+  useEffect(()=>{localStorage.setItem('tl_zoom',String(zoom));},[zoom]);
+  const[winW,setWinW]=useState(typeof window!=='undefined'?window.innerWidth:1280);
+  useEffect(()=>{const h=()=>setWinW(window.innerWidth);window.addEventListener('resize',h);return()=>window.removeEventListener('resize',h);},[]);
   const scrollRef=useRef(null);
   const headerRef=useRef(null);
   const todayColRef=useRef(null);
 
   const{allDays,allWeeks,mSpans,grouped}=useMemo(()=>{
     const now=new Date();
-    // Always show full 2026: Jan to Dec, plus ensure today is always visible
-    let minD=new Date(2026,0,1);
-    let maxD=new Date(2026,11,31); // Dec 31, 2026
-    // Expand if tasks have entries beyond 2026
+    // Mostra o ano atual completo (jan-dez) e expande se houver tarefas fora dele
+    let minD=new Date(now.getFullYear(),0,1);
+    let maxD=new Date(now.getFullYear(),11,31);
     tasks.forEach(t=>{if(!t.a)return;t.a.split('\n').forEach(line=>{const m=line.match(/^(\d{1,2}\/\d{1,2})/);if(!m)return;const d=parseDate(m[1]);if(!d)return;if(d<minD)minD=d;if(d>maxD)maxD=d;});});
-    tasks.forEach(t=>{if(!t.plan)return;t.plan.split('\n').forEach(line=>{const m=line.match(/^(\d{1,2}\/\d{1,2})/);if(!m)return;const d=parseDate(m[1]);if(!d)return;if(d<minD)minD=d;if(d>maxD)maxD=d;});});
     tasks.forEach(t=>{if(!t.plan)return;t.plan.split('\n').forEach(line=>{const m=line.match(/^(\d{1,2}\/\d{1,2})/);if(!m)return;const d=parseDate(m[1]);if(!d)return;if(d<minD)minD=d;if(d>maxD)maxD=d;});});
     // Include today
     if(now<minD)minD=new Date(now.getFullYear(),now.getMonth(),1);
@@ -58,6 +60,13 @@ export function Timeline({tasks,setTasks,iStatus={},setIStatus}){
     setCollapsed(new Set(mSpans.map(m=>m.lb).filter(l=>l!==keepOpen)));
   },[mSpans]);
 
+  const goToday=()=>{
+    const now=new Date();
+    const curLabel=now.toLocaleDateString('pt-BR',{month:'long'}).replace(/^w/,c=>c.toUpperCase())+' '+String(now.getFullYear()).slice(2);
+    setCollapsed(prev=>{if(!prev.has(curLabel))return prev;const n=new Set(prev);n.delete(curLabel);return n;});
+    setTimeout(()=>{const c=scrollRef.current,h=headerRef.current;const cell=h&&h.querySelector('[data-today="true"]');if(c&&cell){const off=Math.max(0,cell.offsetLeft-c.clientWidth/2);c.scrollTo({left:off,behavior:'smooth'});}},60);
+  };
+
   // Scroll to today column after render
   useEffect(()=>{
     if(!scrollRef.current||!headerRef.current)return;
@@ -82,8 +91,11 @@ export function Timeline({tasks,setTasks,iStatus={},setIStatus}){
 
   const fGrp=fGrupo.length>0?Object.fromEntries(Object.entries(grouped).filter(([g])=>fGrupo.includes(g))):grouped;
 
-  const DW=32,CW=28,NW=380,RH=34;
-  const todayK=new Date().toISOString().slice(0,10);
+  // Escala responsiva: telas maiores ganham colunas, linhas e datas maiores
+  const SC_=(winW>=2200?1.6:winW>=1800?1.4:winW>=1440?1.2:1)*zoom;
+  const DW=Math.round(36*SC_),CW=Math.round(30*SC_),NW=Math.round(380*Math.min(SC_,1.25)),RH=Math.round(36*SC_);
+  const fs=n=>Math.round(n*SC_*10)/10;
+  const _n=new Date();const todayK=_n.getFullYear()+'-'+String(_n.getMonth()+1).padStart(2,'0')+'-'+String(_n.getDate()).padStart(2,'0');
   const totalCols=mSpans.reduce((s,ms)=>s+(collapsed.has(ms.lb)?CW:ms.dc*DW),0);
   const SBG='#FFFFFF';
 
@@ -117,6 +129,12 @@ export function Timeline({tasks,setTasks,iStatus={},setIStatus}){
         <div style={{display:'flex',gap:5,flexWrap:'wrap',alignItems:'center'}}>
           {Object.keys(grouped).map(g=><Pill key={g} val={g.length>18?g.slice(0,18)+'...':g} active={fGrupo.includes(g)} onClick={()=>setFGrupo(prev=>prev.includes(g)?prev.filter(x=>x!==g):[...prev,g])}/>)}
           {fGrupo.length>0&&<button onClick={()=>setFGrupo([])} style={{fontSize:10,color:'#F87171',background:'none',border:'none',cursor:'pointer'}}>x</button>}
+          <button onClick={goToday} title="Ir para hoje" style={{marginLeft:6,fontSize:11,fontWeight:600,padding:'4px 10px',borderRadius:6,border:'1px solid var(--border2)',background:'var(--bg1)',color:'var(--txt1)',cursor:'pointer'}}>Hoje</button>
+          <span style={{display:'inline-flex',alignItems:'center',gap:3,marginLeft:4}}>
+            <button onClick={()=>setZoom(z=>Math.max(0.6,Math.round((z-0.1)*10)/10))} title="Diminuir zoom" style={{fontSize:11,fontWeight:600,padding:'4px 10px',borderRadius:6,border:'1px solid var(--border2)',background:'var(--bg1)',color:'var(--txt1)',cursor:'pointer',padding:'4px 9px'}}>−</button>
+            <button onClick={()=>setZoom(1)} title="Restaurar zoom" style={{fontSize:11,fontWeight:600,padding:'4px 10px',borderRadius:6,border:'1px solid var(--border2)',background:'var(--bg1)',color:'var(--txt1)',cursor:'pointer',minWidth:48}}>{Math.round(zoom*100)}%</button>
+            <button onClick={()=>setZoom(z=>Math.min(2.5,Math.round((z+0.1)*10)/10))} title="Aumentar zoom" style={{fontSize:11,fontWeight:600,padding:'4px 10px',borderRadius:6,border:'1px solid var(--border2)',background:'var(--bg1)',color:'var(--txt1)',cursor:'pointer',padding:'4px 9px'}}>+</button>
+          </span>
           <button onClick={()=>exportTimelineXLSX(fGrp,iStatus)} title="Exportar Linha do Tempo para Excel" style={{marginLeft:6,fontSize:11,fontWeight:600,padding:'4px 10px',borderRadius:6,border:'1px solid #10B981',background:'rgba(16,185,129,.1)',color:'#047857',cursor:'pointer'}}>Exportar Excel</button>
         </div>
       </div>
@@ -129,8 +147,8 @@ export function Timeline({tasks,setTasks,iStatus={},setIStatus}){
             <div style={{width:NW,flexShrink:0,position:'sticky',left:0,zIndex:5,background:SBG,borderRight:'1px solid var(--border2)',borderBottom:'1px solid var(--border2)'}}/>
             {mSpans.map((ms,i)=>{
               const isC=collapsed.has(ms.lb);
-              return <div key={i} onClick={()=>toggleMonth(ms.lb)} style={{width:isC?CW:ms.dc*DW,flexShrink:0,padding:isC?'2px 0':'5px 8px',background:'var(--bg2)',fontSize:isC?9:11,fontWeight:700,color:isC?'var(--txt3)':'var(--txt1)',textAlign:'center',borderBottom:'1px solid var(--border2)',borderLeft:'1px solid var(--border2)',overflow:'hidden',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}}>
-                {isC?<span style={{writingMode:'vertical-rl',fontSize:9,color:'var(--txt3)',transform:'rotate(180deg)',padding:'4px 0'}}>{'> '+ms.lb}</span>:<React.Fragment><span style={{fontSize:9,opacity:.5,marginRight:3}}>v</span>{ms.lb}</React.Fragment>}
+              return <div key={i} onClick={()=>toggleMonth(ms.lb)} style={{width:isC?CW:ms.dc*DW,flexShrink:0,padding:isC?'2px 0':'5px 8px',background:'var(--bg2)',fontSize:isC?fs(10):fs(13),fontWeight:700,color:isC?'var(--txt3)':'var(--txt1)',textAlign:'center',borderBottom:'1px solid var(--border2)',borderLeft:'1px solid var(--border2)',overflow:'hidden',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}}>
+                {isC?<span style={{writingMode:'vertical-rl',fontSize:fs(10),color:'var(--txt3)',transform:'rotate(180deg)',padding:'4px 0'}}>{'> '+ms.lb}</span>:<React.Fragment><span style={{fontSize:9,opacity:.5,marginRight:3}}>v</span>{ms.lb}</React.Fragment>}
               </div>;
             })}
           </div>
@@ -139,16 +157,16 @@ export function Timeline({tasks,setTasks,iStatus={},setIStatus}){
             <div style={{width:NW,flexShrink:0,position:'sticky',left:0,zIndex:5,background:'#FFFFFF',borderRight:'1px solid var(--border2)',borderBottom:'1px solid var(--border)'}}/>
             {mSpans.map((ms,i)=>{
               if(collapsed.has(ms.lb))return <div key={i} style={{width:CW,flexShrink:0,borderLeft:'1px solid var(--border2)',borderBottom:'1px solid var(--border)',background:'var(--bg1)'}}/>;
-              return allWeeks.slice(ms.si,ms.si+ms.wc).map((w,wi)=><div key={wi} style={{width:w.days.length*DW,flexShrink:0,padding:'3px 3px',background:'var(--bg1)',fontSize:8,fontWeight:600,color:'var(--txt3)',textAlign:'center',borderBottom:'1px solid var(--border)',borderLeft:'1px solid var(--border2)',overflow:'hidden',whiteSpace:'nowrap'}}>{w.label}</div>);
+              return allWeeks.slice(ms.si,ms.si+ms.wc).map((w,wi)=><div key={wi} style={{width:w.days.length*DW,flexShrink:0,padding:'4px 3px',background:'var(--bg1)',fontSize:fs(10),fontWeight:600,color:'var(--txt3)',textAlign:'center',borderBottom:'1px solid var(--border)',borderLeft:'1px solid var(--border2)',overflow:'hidden',whiteSpace:'nowrap'}}>{w.label}</div>);
             })}
           </div>
           {/* Day row */}
           <div style={{display:'flex',background:SBG}}>
-            <div style={{width:NW,flexShrink:0,position:'sticky',left:0,zIndex:5,padding:'3px 10px 3px 24px',fontSize:8,fontWeight:700,color:'var(--txt3)',background:SBG,borderRight:'1px solid var(--border2)',borderBottom:'1px solid var(--border)',letterSpacing:.5,textTransform:'uppercase',display:'flex',alignItems:'center'}}>Tarefa</div>
+            <div style={{width:NW,flexShrink:0,position:'sticky',left:0,zIndex:5,padding:'3px 10px 3px 24px',fontSize:fs(10),fontWeight:700,color:'var(--txt3)',background:SBG,borderRight:'1px solid var(--border2)',borderBottom:'1px solid var(--border)',letterSpacing:.5,textTransform:'uppercase',display:'flex',alignItems:'center'}}>Tarefa</div>
             {mSpans.map((ms,i)=>{
               if(collapsed.has(ms.lb))return <div key={i} style={{width:CW,flexShrink:0,borderLeft:'1px solid var(--border2)',borderBottom:'1px solid var(--border)',background:SBG}}/>;
               return allWeeks.slice(ms.si,ms.si+ms.wc).map((w,wi)=>(
-                <React.Fragment key={wi}>{w.days.map(d=>{const dk=d.toISOString().slice(0,10);const isT=dk===todayK;const isM=d.getDay()===1;return <div key={dk} data-today={isT?"true":undefined} style={{width:DW,flexShrink:0,padding:'3px 1px',fontSize:8,fontWeight:isT?700:400,color:isT?'var(--cyan)':'var(--txt3)',textAlign:'center',background:isT?'rgba(34,211,238,.08)':SBG,borderBottom:'1px solid var(--border)',borderLeft:isM?'1px solid var(--border2)':'1px solid var(--border)',overflow:'hidden',whiteSpace:'nowrap'}}>{String(d.getDate()).padStart(2,'0')}/{String(d.getMonth()+1).padStart(2,'0')}</div>;})}</React.Fragment>
+                <React.Fragment key={wi}>{w.days.map(d=>{const dk=d.toISOString().slice(0,10);const isT=dk===todayK;const isM=d.getDay()===1;return <div key={dk} data-today={isT?"true":undefined} style={{width:DW,flexShrink:0,padding:'5px 1px',fontSize:fs(10),fontWeight:isT?800:500,color:isT?'var(--cyan)':'var(--txt3)',textAlign:'center',background:isT?'rgba(34,211,238,.08)':SBG,borderBottom:'1px solid var(--border)',borderLeft:isM?'1px solid var(--border2)':'1px solid var(--border)',overflow:'hidden',whiteSpace:'nowrap'}}>{String(d.getDate()).padStart(2,'0')}/{String(d.getMonth()+1).padStart(2,'0')}</div>;})}</React.Fragment>
               ));
             })}
           </div>
@@ -165,10 +183,10 @@ export function Timeline({tasks,setTasks,iStatus={},setIStatus}){
                 <div style={{width:NW,flexShrink:0,position:'sticky',left:0,zIndex:10,padding:'0 8px 0 0',borderRight:'1px solid var(--border2)',background:'#FFFFFF',display:'flex',alignItems:'stretch',borderTop:`2px solid ${iStatus[grupo]?getISCfg(iStatus[grupo]).c:'var(--border2)'}`}}>
                   <div style={{width:4,background:iStatus[grupo]?getISCfg(iStatus[grupo]).c:'var(--border)',flexShrink:0}}/>
                   <div style={{flex:1,minWidth:0,padding:'5px 8px',display:'flex',flexDirection:'column',justifyContent:'center',gap:3}}>
-                    <span style={{fontSize:10,fontWeight:700,color:'var(--txt1)',lineHeight:1.4,wordBreak:'break-word',overflowWrap:'break-word'}}>{grupo}</span>
+                    <span style={{fontSize:fs(11),fontWeight:700,color:'var(--txt1)',lineHeight:1.4,wordBreak:'break-word',overflowWrap:'break-word'}}>{grupo}</span>
                     {setIStatus&&<select value={iStatus[grupo]||''} onChange={e=>setIStatus(prev=>({...prev,[grupo]:e.target.value}))} style={{alignSelf:'flex-start',fontSize:9,fontWeight:600,padding:'1px 7px 1px 4px',borderRadius:99,border:'1px solid '+(iStatus[grupo]?getISCfg(iStatus[grupo]).c+'55':'var(--border)'),background:iStatus[grupo]?getISCfg(iStatus[grupo]).bg:'transparent',color:iStatus[grupo]?getISCfg(iStatus[grupo]).c:'var(--txt3)',cursor:'pointer',outline:'none',appearance:'none',WebkitAppearance:'none'}}>
                       <option value="">+ status</option>
-                      {Object.keys(IS_CFG).length?Object.keys(IS_CFG):Object.keys(IS_CFG_BASE).map(s=><option key={s} value={s}>{s}</option>)}
+                      {(Object.keys(IS_CFG).length?Object.keys(IS_CFG):Object.keys(IS_CFG_BASE)).map(s=><option key={s} value={s}>{s}</option>)}
                     </select>}
                   </div>
                 </div>
@@ -185,7 +203,7 @@ export function Timeline({tasks,setTasks,iStatus={},setIStatus}){
                     <div style={{width:NW,flexShrink:0,position:'sticky',left:0,zIndex:10,padding:'5px 10px 5px 24px',display:'flex',alignItems:'flex-start',gap:5,borderRight:'1px solid var(--border2)',background:'#FFFFFF'}}>
                       <span style={{width:5,height:5,borderRadius:'50%',background:cfg.d||'#64748B',flexShrink:0,marginTop:3}}/>
                       <div style={{flex:1,minWidth:0}}>
-                        <span style={{fontSize:12,color:'var(--txt1)',lineHeight:1.4,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis',display:'block'}}>{task.t}</span>
+                        <span style={{fontSize:fs(12),color:'var(--txt1)',lineHeight:1.4,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis',display:'block'}}>{task.t}</span>
                         {task.c&&<span style={{fontFamily:'monospace',fontSize:8,color:'var(--txt3)',display:'block',marginTop:1}}>{task.c}</span>}
                       </div>
                     </div>
@@ -205,7 +223,7 @@ export function Timeline({tasks,setTasks,iStatus={},setIStatus}){
                               onMouseEnter={e=>{if(act&&!cellEd)setTooltip({task,dk,act,x:e.clientX,y:e.clientY});}}
                               onMouseLeave={()=>{if(!cellEd)setTooltip(null);}}
                               onClick={e=>{e.stopPropagation();setTooltip(null);const[,mmS,ddS]=dk.split('-');setCellEd({task,dk,act:act||null,x:e.clientX,y:e.clientY,df:ddS+'/'+mmS});}}>
-                              {act&&<div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden',pointerEvents:'none'}}><span style={{fontSize:7,fontWeight:700,color:'rgba(0,0,0,.75)',whiteSpace:'nowrap',maxWidth:DW-2,overflow:'hidden',textAlign:'center'}}>{lbl}</span></div>}
+                              {act&&<div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden',pointerEvents:'none'}}><span style={{fontSize:fs(8),fontWeight:700,color:'rgba(0,0,0,.75)',whiteSpace:'nowrap',maxWidth:DW-2,overflow:'hidden',textAlign:'center'}}>{lbl}</span></div>}
                               {isT&&!act&&<div style={{position:'absolute',top:0,bottom:0,left:0,width:1,background:'rgba(34,211,238,.35)'}}/>}
                             </div>
                           );

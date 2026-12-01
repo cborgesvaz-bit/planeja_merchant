@@ -1284,6 +1284,10 @@ function Timeline({tasks,setTasks,iStatus={},setIStatus,parents={},tipos={},deps
   const[fGrupo,setFGrupo]=useState([]);
   const[collapsed,setCollapsed]=useState(new Set());
   const[hideSubs,setHideSubs]=useState(()=>{try{return localStorage.getItem('tl_hideSubs')==='1';}catch(e){return false;}});
+  const[zoom,setZoom]=useState(()=>{try{const z=parseFloat(localStorage.getItem('tl_zoom'));return z>0?z:1;}catch(e){return 1;}});
+  useEffect(()=>{try{localStorage.setItem('tl_zoom',String(zoom));}catch(e){}},[zoom]);
+  const[winW,setWinW]=useState(window.innerWidth);
+  useEffect(()=>{const h=()=>setWinW(window.innerWidth);window.addEventListener('resize',h);return()=>window.removeEventListener('resize',h);},[]);
   const toggleSubs=()=>setHideSubs(v=>{try{localStorage.setItem('tl_hideSubs',v?'0':'1');}catch(e){}return !v;});
   const initRef=useRef(false);
   const scrollRef=useRef(null);
@@ -1296,7 +1300,6 @@ function Timeline({tasks,setTasks,iStatus={},setIStatus,parents={},tipos={},deps
     let minD=new Date(now.getFullYear(),0,1);
     let maxD=new Date(now.getFullYear(),11,31);
     tasks.forEach(t=>{if(!t.a)return;t.a.split('\n').forEach(line=>{const m=line.match(/^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)/);if(!m)return;const d=parseDate(m[1]);if(!d)return;if(d<minD)minD=d;if(d>maxD)maxD=d;});});
-    tasks.forEach(t=>{if(!t.plan)return;t.plan.split('\n').forEach(line=>{const m=line.match(/^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)/);if(!m)return;const d=parseDate(m[1]);if(!d)return;if(d<minD)minD=d;if(d>maxD)maxD=d;});});
     tasks.forEach(t=>{if(!t.plan)return;t.plan.split('\n').forEach(line=>{const m=line.match(/^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)/);if(!m)return;const d=parseDate(m[1]);if(!d)return;if(d<minD)minD=d;if(d>maxD)maxD=d;});});
     // Include today
     if(now<minD)minD=new Date(now.getFullYear(),now.getMonth(),1);
@@ -1331,6 +1334,13 @@ function Timeline({tasks,setTasks,iStatus={},setIStatus,parents={},tipos={},deps
     const keepOpen=mSpans.some(m=>m.lb===curLabel)?curLabel:last;
     setCollapsed(new Set(mSpans.map(m=>m.lb).filter(l=>l!==keepOpen)));
   },[mSpans]);
+
+  const goToday=()=>{
+    const now=new Date();
+    const curLabel=now.toLocaleDateString('pt-BR',{month:'long'}).replace(/^w/,c=>c.toUpperCase())+' '+String(now.getFullYear()).slice(2);
+    setCollapsed(prev=>{if(!prev.has(curLabel))return prev;const n=new Set(prev);n.delete(curLabel);return n;});
+    setTimeout(()=>{const c=scrollRef.current,h=headerRef.current;const cell=h&&h.querySelector('[data-today="true"]');if(c&&cell){c.scrollTo({left:Math.max(0,cell.offsetLeft-c.clientWidth/2),behavior:'smooth'});}},60);
+  };
 
   // Scroll to today column after render
   useEffect(()=>{
@@ -1376,8 +1386,12 @@ function Timeline({tasks,setTasks,iStatus={},setIStatus,parents={},tipos={},deps
 
   const fGrp=fGrupo.length>0?Object.fromEntries(Object.entries(grouped).filter(([g])=>fGrupo.includes(g))):grouped;
 
-  const DW=32,CW=28,NW=380,RH=34;
-  const todayK=new Date().toISOString().slice(0,10);
+  // Escala responsiva (telas maiores = colunas e datas maiores) x zoom manual
+  const SC_=(winW>=2200?1.6:winW>=1800?1.4:winW>=1440?1.2:1)*zoom;
+  const DW=Math.round(36*SC_),CW=Math.round(30*SC_),NW=Math.round(380*Math.min(SC_,1.25)),RH=Math.round(36*SC_);
+  const fs=n=>Math.round(n*SC_*10)/10;
+  // Data de hoje no fuso local (toISOString usa UTC e virava o dia após 21h)
+  const _n=new Date();const todayK=_n.getFullYear()+'-'+String(_n.getMonth()+1).padStart(2,'0')+'-'+String(_n.getDate()).padStart(2,'0');
   const totalCols=mSpans.reduce((s,ms)=>s+(collapsed.has(ms.lb)?CW:ms.dc*DW),0);
   const SBG='var(--bg1)';
 
@@ -1413,6 +1427,12 @@ function Timeline({tasks,setTasks,iStatus={},setIStatus,parents={},tipos={},deps
           {Object.keys(grouped).map(g=><Pill key={g} val={g.length>18?g.slice(0,18)+'...':g} active={fGrupo.includes(g)} onClick={()=>setFGrupo(prev=>prev.includes(g)?prev.filter(x=>x!==g):[...prev,g])}/>)}
           {fGrupo.length>0&&<button onClick={()=>setFGrupo([])} style={{fontSize:10,color:'#F87171',background:'none',border:'none',cursor:'pointer'}}>x</button>}
           {Object.values(grouped).some(g=>g.some(t=>(t._depth||0)>0))&&<button onClick={toggleSubs} title={hideSubs?'Mostrar subtasks na linha do tempo':'Ocultar subtasks para visualizar melhor a linha do tempo'} style={{fontSize:10,fontWeight:600,padding:'3px 10px',borderRadius:99,border:'1px solid '+(hideSubs?'rgba(37,99,235,.45)':'var(--border2)'),background:hideSubs?'rgba(37,99,235,.12)':'transparent',color:hideSubs?'#2563EB':'var(--txt2)',cursor:'pointer',marginLeft:6}}>{hideSubs?'👁 Mostrar subtasks':'🙈 Ocultar subtasks'}</button>}
+          <button onClick={goToday} title="Ir para hoje" style={{marginLeft:6,fontSize:11,fontWeight:600,padding:'3px 10px',borderRadius:6,border:'1px solid var(--border2)',background:'var(--bg1)',color:'var(--txt1)',cursor:'pointer'}}>Hoje</button>
+          <span style={{display:'inline-flex',alignItems:'center',gap:3,marginLeft:4}}>
+            <button onClick={()=>setZoom(z=>Math.max(0.6,Math.round((z-0.1)*10)/10))} title="Diminuir zoom" style={{fontSize:11,fontWeight:600,padding:'3px 10px',borderRadius:6,border:'1px solid var(--border2)',background:'var(--bg1)',color:'var(--txt1)',cursor:'pointer',padding:'3px 9px'}}>−</button>
+            <button onClick={()=>setZoom(1)} title="Restaurar zoom (100%)" style={{fontSize:11,fontWeight:600,padding:'3px 10px',borderRadius:6,border:'1px solid var(--border2)',background:'var(--bg1)',color:'var(--txt1)',cursor:'pointer',minWidth:48}}>{Math.round(zoom*100)}%</button>
+            <button onClick={()=>setZoom(z=>Math.min(2.5,Math.round((z+0.1)*10)/10))} title="Aumentar zoom" style={{fontSize:11,fontWeight:600,padding:'3px 10px',borderRadius:6,border:'1px solid var(--border2)',background:'var(--bg1)',color:'var(--txt1)',cursor:'pointer',padding:'3px 9px'}}>+</button>
+          </span>
         </div>
       </div>
       <div style={{display:'flex',flexDirection:'column',height:'calc(100vh - 130px)',overflow:'hidden',borderTop:'1px solid var(--border)'}}>
@@ -1424,8 +1444,8 @@ function Timeline({tasks,setTasks,iStatus={},setIStatus,parents={},tipos={},deps
             <div style={{width:NW,flexShrink:0,position:'sticky',left:0,zIndex:5,background:SBG,borderRight:'1px solid var(--border2)',borderBottom:'1px solid var(--border2)'}}/>
             {mSpans.map((ms,i)=>{
               const isC=collapsed.has(ms.lb);
-              return <div key={i} onClick={()=>toggleMonth(ms.lb)} style={{width:isC?CW:ms.dc*DW,flexShrink:0,padding:isC?'2px 0':'5px 8px',background:'var(--bg2)',fontSize:isC?9:11,fontWeight:700,color:isC?'var(--txt3)':'var(--txt1)',textAlign:'center',borderBottom:'1px solid var(--border2)',borderLeft:'1px solid var(--border2)',overflow:'hidden',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}}>
-                {isC?<span style={{writingMode:'vertical-rl',fontSize:9,color:'var(--txt3)',transform:'rotate(180deg)',padding:'4px 0'}}>{'> '+ms.lb}</span>:<React.Fragment><span style={{fontSize:9,opacity:.5,marginRight:3}}>v</span>{ms.lb}</React.Fragment>}
+              return <div key={i} onClick={()=>toggleMonth(ms.lb)} style={{width:isC?CW:ms.dc*DW,flexShrink:0,padding:isC?'2px 0':'5px 8px',background:'var(--bg2)',fontSize:isC?fs(10):fs(13),fontWeight:700,color:isC?'var(--txt3)':'var(--txt1)',textAlign:'center',borderBottom:'1px solid var(--border2)',borderLeft:'1px solid var(--border2)',overflow:'hidden',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}}>
+                {isC?<span style={{writingMode:'vertical-rl',fontSize:fs(10),color:'var(--txt3)',transform:'rotate(180deg)',padding:'4px 0'}}>{'> '+ms.lb}</span>:<React.Fragment><span style={{fontSize:9,opacity:.5,marginRight:3}}>v</span>{ms.lb}</React.Fragment>}
               </div>;
             })}
           </div>
@@ -1434,16 +1454,16 @@ function Timeline({tasks,setTasks,iStatus={},setIStatus,parents={},tipos={},deps
             <div style={{width:NW,flexShrink:0,position:'sticky',left:0,zIndex:5,background:'var(--bg1)',borderRight:'1px solid var(--border2)',borderBottom:'1px solid var(--border)'}}/>
             {mSpans.map((ms,i)=>{
               if(collapsed.has(ms.lb))return <div key={i} style={{width:CW,flexShrink:0,borderLeft:'1px solid var(--border2)',borderBottom:'1px solid var(--border)',background:'var(--bg1)'}}/>;
-              return allWeeks.slice(ms.si,ms.si+ms.wc).map((w,wi)=><div key={wi} style={{width:w.days.length*DW,flexShrink:0,padding:'3px 3px',background:'var(--bg1)',fontSize:8,fontWeight:600,color:'var(--txt3)',textAlign:'center',borderBottom:'1px solid var(--border)',borderLeft:'1px solid var(--border2)',overflow:'hidden',whiteSpace:'nowrap'}}>{w.label}</div>);
+              return allWeeks.slice(ms.si,ms.si+ms.wc).map((w,wi)=><div key={wi} style={{width:w.days.length*DW,flexShrink:0,padding:'4px 3px',background:'var(--bg1)',fontSize:fs(10),fontWeight:600,color:'var(--txt3)',textAlign:'center',borderBottom:'1px solid var(--border)',borderLeft:'1px solid var(--border2)',overflow:'hidden',whiteSpace:'nowrap'}}>{w.label}</div>);
             })}
           </div>
           {/* Day row */}
           <div style={{display:'flex',background:SBG}}>
-            <div style={{width:NW,flexShrink:0,position:'sticky',left:0,zIndex:5,padding:'3px 10px 3px 24px',fontSize:8,fontWeight:700,color:'var(--txt3)',background:SBG,borderRight:'1px solid var(--border2)',borderBottom:'1px solid var(--border)',letterSpacing:.5,textTransform:'uppercase',display:'flex',alignItems:'center'}}>Tarefa</div>
+            <div style={{width:NW,flexShrink:0,position:'sticky',left:0,zIndex:5,padding:'3px 10px 3px 24px',fontSize:fs(10),fontWeight:700,color:'var(--txt3)',background:SBG,borderRight:'1px solid var(--border2)',borderBottom:'1px solid var(--border)',letterSpacing:.5,textTransform:'uppercase',display:'flex',alignItems:'center'}}>Tarefa</div>
             {mSpans.map((ms,i)=>{
               if(collapsed.has(ms.lb))return <div key={i} style={{width:CW,flexShrink:0,borderLeft:'1px solid var(--border2)',borderBottom:'1px solid var(--border)',background:SBG}}/>;
               return allWeeks.slice(ms.si,ms.si+ms.wc).map((w,wi)=>(
-                <React.Fragment key={wi}>{w.days.map(d=>{const dk=d.toISOString().slice(0,10);const isT=dk===todayK;const isM=d.getDay()===1;return <div key={dk} data-today={isT?"true":undefined} style={{width:DW,flexShrink:0,padding:'3px 1px',fontSize:8,fontWeight:isT?700:400,color:isT?'var(--cyan)':'var(--txt3)',textAlign:'center',background:isT?'rgba(34,211,238,.08)':SBG,borderBottom:'1px solid var(--border)',borderLeft:isM?'1px solid var(--border2)':'1px solid var(--border)',overflow:'hidden',whiteSpace:'nowrap'}}>{String(d.getDate()).padStart(2,'0')}/{String(d.getMonth()+1).padStart(2,'0')}</div>;})}</React.Fragment>
+                <React.Fragment key={wi}>{w.days.map(d=>{const dk=d.toISOString().slice(0,10);const isT=dk===todayK;const isM=d.getDay()===1;return <div key={dk} data-today={isT?"true":undefined} style={{width:DW,flexShrink:0,padding:'5px 1px',fontSize:fs(10),fontWeight:isT?800:500,color:isT?'var(--cyan)':'var(--txt3)',textAlign:'center',background:isT?'rgba(34,211,238,.08)':SBG,borderBottom:'1px solid var(--border)',borderLeft:isM?'1px solid var(--border2)':'1px solid var(--border)',overflow:'hidden',whiteSpace:'nowrap'}}>{String(d.getDate()).padStart(2,'0')}/{String(d.getMonth()+1).padStart(2,'0')}</div>;})}</React.Fragment>
               ));
             })}
           </div>
@@ -1460,7 +1480,7 @@ function Timeline({tasks,setTasks,iStatus={},setIStatus,parents={},tipos={},deps
                 <div style={{width:NW,flexShrink:0,position:'sticky',left:0,zIndex:10,padding:'0 8px 0 0',borderRight:'1px solid var(--border2)',background:'var(--bg1)',display:'flex',alignItems:'stretch',borderTop:`2px solid ${iStatus[grupo]?getISCfg(iStatus[grupo]).c:'var(--border2)'}`}}>
                   <div style={{width:4,background:iStatus[grupo]?getISCfg(iStatus[grupo]).c:'var(--border)',flexShrink:0}}/>
                   <div style={{flex:1,minWidth:0,padding:'5px 8px',display:'flex',flexDirection:'column',justifyContent:'center',gap:3}}>
-                    <span data-grupo={grupo} style={{fontSize:10,fontWeight:700,color:'var(--txt1)',lineHeight:1.4,wordBreak:'break-word',overflowWrap:'break-word',scrollMarginTop:8}}>{grupo}</span>
+                    <span data-grupo={grupo} style={{fontSize:fs(11),fontWeight:700,color:'var(--txt1)',lineHeight:1.4,wordBreak:'break-word',overflowWrap:'break-word',scrollMarginTop:8}}>{grupo}</span>
                     {depsByGroup[grupo]&&<div style={{display:'flex',flexWrap:'wrap',gap:4}}>
                       {depsByGroup[grupo].map((x,i)=>{
                         const col=x.kind==='rel'?DEP_TIPO.Relacionada.c:!x.risk?'#059669':x.kind==='espera'?'#DC2626':'#B45309';
@@ -1489,7 +1509,7 @@ function Timeline({tasks,setTasks,iStatus={},setIStatus,parents={},tipos={},deps
                       {(task._depth||0)>0&&<span style={{fontSize:10,color:'var(--txt3)',flexShrink:0,marginTop:1}}>&#8627;</span>}
                       <span style={{width:5,height:5,borderRadius:'50%',background:cfg.d||'#64748B',flexShrink:0,marginTop:3}}/>
                       <div style={{flex:1,minWidth:0}}>
-                        <span style={{fontSize:(task._depth||0)>0?11:12,color:(task._depth||0)>0?'var(--txt2)':'var(--txt1)',lineHeight:1.4,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis',display:'block'}}>
+                        <span style={{fontSize:(task._depth||0)>0?fs(11):fs(12),color:(task._depth||0)>0?'var(--txt2)':'var(--txt1)',lineHeight:1.4,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis',display:'block'}}>
                           {(task._depth||0)>0&&<span style={{fontSize:8,fontWeight:700,color:'#2563EB',background:'rgba(37,99,235,.12)',border:'1px solid rgba(37,99,235,.25)',borderRadius:4,padding:'0 4px',marginRight:5,verticalAlign:'middle'}}>SUB</span>}
                           {task.t}
                         </span>
@@ -1540,7 +1560,7 @@ function Timeline({tasks,setTasks,iStatus={},setIStatus,parents={},tipos={},deps
                               onMouseEnter={e=>{if(act&&!cellEd)setTooltip({task,dk,act,x:e.clientX,y:e.clientY});}}
                               onMouseLeave={()=>{if(!cellEd)setTooltip(null);}}
                               onClick={e=>{e.stopPropagation();setTooltip(null);const[yyS,mmS,ddS]=dk.split('-');setCellEd({task,dk,act:act||null,x:e.clientX,y:e.clientY,df:ddS+'/'+mmS+'/'+yyS});}}>
-                              {act&&<div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden',pointerEvents:'none'}}><span style={{fontSize:7,fontWeight:700,color:'rgba(0,0,0,.75)',whiteSpace:'nowrap',maxWidth:DW-2,overflow:'hidden',textAlign:'center'}}>{lbl}</span></div>}
+                              {act&&<div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden',pointerEvents:'none'}}><span style={{fontSize:fs(8),fontWeight:700,color:'rgba(0,0,0,.75)',whiteSpace:'nowrap',maxWidth:DW-2,overflow:'hidden',textAlign:'center'}}>{lbl}</span></div>}
                               {isT&&!act&&<div style={{position:'absolute',top:0,bottom:0,left:0,width:1,background:'rgba(34,211,238,.35)'}}/>}
                             </div>
                           );
