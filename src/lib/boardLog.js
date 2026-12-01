@@ -98,24 +98,53 @@ export function parseBoardLog(raw, { year = new Date().getFullYear(), extraHolid
   let cur = null, seq = 0;
   const dates = lines.map(l => findDate(l, year));
   const isAction = l => /→|->|=>|⟶|\b(criou|created|alterou|changed|adicionou|added|removeu|removed|moveu|moved|sinaliz|flagged)\b/i.test(l);
+  const statuses = lines.map(lineStatus);
+  // Formato "data depois": a movimentação vem primeiro e a data fecha o bloco (ex.: Kanbanize/Trello)
+  const firstDate = dates.findIndex(Boolean);
+  const firstEv = statuses.findIndex(Boolean);
+  const dateAfter = firstEv >= 0 && firstDate > firstEv;
+  const nextDateIdx = new Array(lines.length).fill(-1);
+  for (let k = lines.length - 1, nx = -1; k >= 0; k--) { if (dates[k]) nx = k; nextDateIdx[k] = nx; }
+  let curIdx = -1;
+  const seenInGroup = new Map();
   for (let li = 0; li < lines.length; li++) {
     const line = lines[li];
     const d = dates[li];
-    if (d) cur = d;
+    if (d) { cur = d; curIdx = li; }
+    let evDate = d, group = d ? li : curIdx;
+    if (!d && dateAfter && nextDateIdx[li] >= 0) { group = nextDateIdx[li]; evDate = dates[group]; }
     // Jira: "Fulano criou o item" vem antes da linha com a data — usa a data seguinte
-    let evDate = d;
-    if (!d && !/→|->|=>|⟶/.test(line) && isAction(line)) {
+    else if (!d && !/→|->|=>|⟶/.test(line) && isAction(line)) {
       for (let k = li + 1; k <= li + 2 && k < lines.length; k++) {
-        if (dates[k]) { evDate = dates[k]; break; }
+        if (dates[k]) { evDate = dates[k]; group = k; break; }
         if (isAction(lines[k])) break;
       }
     }
     if (!evDate) evDate = cur;
     if (!evDate) continue;
+    const status = statuses[li];
+    if (!status) continue;
+    // A mesma movimentação descrita em mais de uma linha conta uma vez só
+    const seen = seenInGroup.get(group) || new Set();
+    if (seen.has(status)) continue;
+    seen.add(status); seenInGroup.set(group, seen);
+    // Mesmo bloqueio descrito em duas linhas (sinalizador + motivo): mantém um, com o motivo
+    const prev = events[events.length - 1];
+    if (prev && isBlock(status) && isBlock(prev.status) && key(prev.date) === key(evDate)) { if (status.length > prev.status.length) prev.status = status; continue; }
+    events.push({ date: new Date(evDate), status, seq: seq++, group });
+  }
+  if (!events.length) return { text: '', events: 0 };
+  return finish(events, extraHolidays);
+}
+
+function lineStatus(line) {
     const low = line.toLowerCase();
     let status = null;
+    if (/^card criado\b/.test(low)) return 'Card criado';
+    const cols = [...line.matchAll(/coluna\s+['"‘’“”]([^'"‘’“”]+)['"‘’“”]/gi)];
     const arrow = line.split(/→|->|=>|⟶/);
-    if (arrow.length > 1) status = mapCol(arrow[arrow.length - 1]);
+    if (cols.length) status = mapCol(cols[cols.length - 1][1]);
+    else if (arrow.length > 1) status = mapCol(arrow[arrow.length - 1]);
     else {
       const mv = line.match(/\b(?:para a coluna|para|to)\s+(?!do\b)(.+)$/i);
       if (mv) status = mapCol(mv[1]);
@@ -134,17 +163,13 @@ export function parseBoardLog(raw, { year = new Date().getFullYear(), extraHolid
     else if (!status && /corre[çc][ãa]o/.test(low)) status = 'Correção';
     else if (!status && /folga/.test(low)) status = 'Folga';
     else if (!status && /feriado/.test(low)) status = 'Feriado';
-    if (!status) continue;
-    // Mesmo bloqueio descrito em duas linhas (sinalizador + motivo): mantém um, com o motivo
-    const prev = events[events.length - 1];
-    if (prev && isBlock(status) && isBlock(prev.status) && key(prev.date) === key(evDate)) { if (status.length > prev.status.length) prev.status = status; continue; }
-    events.push({ date: new Date(evDate), status, seq: seq++ });
-  }
-  if (!events.length) return { text: '', events: 0 };
+    return status;
+}
 
-  // Detecta se o log veio do mais recente para o mais antigo
+function finish(events, extraHolidays) {
+  // Detecta se o log veio do mais recente para o mais antigo (blocos invertidos; dentro do bloco, ordem natural)
   const desc = events.length > 1 && events[0].date > events[events.length - 1].date;
-  const chrono = [...events].sort((a, b) => (a.date - b.date) || (desc ? b.seq - a.seq : a.seq - b.seq));
+  const chrono = [...events].sort((a, b) => (a.date - b.date) || (a.group !== b.group ? (desc ? b.group - a.group : a.group - b.group) : a.seq - b.seq));
   chrono.forEach((e, i) => { e.ord = i; });
   const extra = [...extraHolidays, ...chrono.filter(e => e.status === 'Feriado').map(e => e.date)];
 
