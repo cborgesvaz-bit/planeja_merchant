@@ -3953,11 +3953,11 @@ function OneOnOneView({ resps, canEdit, notify }) {
             </div>
             <div>
               <span style={oo_lbl}>Resumo geral</span>
-              <textarea rows={2} value={form.resumo} onChange={e => setForm(f => ({ ...f, resumo: e.target.value }))} placeholder="Reunião discutiu arquitetura de bancos de dados, migração para a API V2..." style={{ ...ist, resize: 'vertical' }} />
+              <textarea rows={2} value={form.resumo} onChange={e => setForm(f => ({ ...f, resumo: e.target.value }))} placeholder="Reunião discutiu arquitetura de bancos de dados, migração para a API V2..." style={{ ...oo_ist, resize: 'vertical' }} />
             </div>
             <div>
               <span style={oo_lbl}>Tópicos (um por linha — "Título: descrição")</span>
-              <textarea rows={6} value={form.topicos} onChange={e => setForm(f => ({ ...f, topicos: e.target.value }))} placeholder={'Banco de dados e incidentes: Debate sobre segurança no MongoDB...\nEvolução da API V2: Divergências estruturais entre V1 e V2...'} style={{ ...ist, resize: 'vertical' }} />
+              <textarea rows={6} value={form.topicos} onChange={e => setForm(f => ({ ...f, topicos: e.target.value }))} placeholder={'Banco de dados e incidentes: Debate sobre segurança no MongoDB...\nEvolução da API V2: Divergências estruturais entre V1 e V2...'} style={{ ...oo_ist, resize: 'vertical' }} />
             </div>
             {form.err && <div style={{ fontSize: 12, color: '#DC2626' }}>{form.err}</div>}
             <div style={{ display: 'flex', gap: 8 }}>
