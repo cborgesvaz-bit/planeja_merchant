@@ -2007,12 +2007,12 @@ const ROLES={
 };
 
 const DEFAULT_USERS=[
-  {id:1,name:'Administrador',email:'cborgesvaz@gmail.com',pass:'planejamerchant@',role:'admin',active:true},
+  {id:1,name:'Administrador',email:'cborgesvaz@gmail.com',role:'admin',active:true},
 ];
 
 function UserManager({currentUser,users,setUsers,onClose}){
   const setUsersState=u=>{setUsers(u);};
-  const[form,setForm]=useState({name:'',email:'',pass:'',role:'editor'});
+  const[form,setForm]=useState({name:'',email:'',role:'editor'});
   const[editing,setEditing]=useState(null);
   const[errs,setErrs]=useState({});
   const[confirmDel,setConfirmDel]=useState(null);
@@ -2023,8 +2023,6 @@ function UserManager({currentUser,users,setUsers,onClose}){
     const e={};
     if(!form.name.trim())e.name='Obrigatório';
     if(!form.email.trim()||!form.email.includes('@'))e.email='Email inválido';
-    if(!editing&&!form.pass.trim())e.pass='Obrigatório';
-    if(form.pass&&form.pass.length<4)e.pass='Mínimo 4 caracteres';
     const dup=users.find(u=>u.email.toLowerCase()===form.email.toLowerCase()&&u.id!==(editing?.id));
     if(dup)e.email='Email já cadastrado';
     return e;
@@ -2033,14 +2031,14 @@ function UserManager({currentUser,users,setUsers,onClose}){
   const save=()=>{
     const e=validate();if(Object.keys(e).length){setErrs(e);return;}
     if(editing){
-      saveAll(users.map(u=>u.id===editing.id?{...u,name:form.name,email:form.email,...(form.pass?{pass:form.pass}:{}),role:form.role}:u));
+      saveAll(users.map(u=>u.id===editing.id?{...u,name:form.name,email:form.email,role:form.role}:u));
     }else{
-      saveAll([...users,{id:Date.now(),name:form.name,email:form.email,pass:form.pass,role:form.role,active:true}]);
+      saveAll([...users,{id:Date.now(),name:form.name,email:form.email,role:form.role,active:true}]);
     }
-    setForm({name:'',email:'',pass:'',role:'editor'});setEditing(null);setErrs({});
+    setForm({name:'',email:'',role:'editor'});setEditing(null);setErrs({});
   };
 
-  const startEdit=u=>{setEditing(u);setForm({name:u.name,email:u.email,pass:'',role:u.role});setErrs({});};
+  const startEdit=u=>{setEditing(u);setForm({name:u.name,email:u.email,role:u.role});setErrs({});};
   const toggleActive=u=>saveAll(users.map(x=>x.id===u.id?{...x,active:!x.active}:x));
   const deleteUser=id=>{saveAll(users.filter(u=>u.id!==id));setConfirmDel(null);};
 
@@ -2065,7 +2063,6 @@ function UserManager({currentUser,users,setUsers,onClose}){
             <div style={{display:'flex',flexDirection:'column',gap:12}}>
               <div><Lbl c="Nome" err={errs.name}/><input value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} placeholder="Nome completo" style={ist} onFocus={e=>e.target.style.borderColor='var(--accent)'} onBlur={e=>e.target.style.borderColor='var(--border)'}/></div>
               <div><Lbl c="Email" err={errs.email}/><input type="email" value={form.email} onChange={e=>setForm(f=>({...f,email:e.target.value}))} placeholder="email@exemplo.com" style={ist} onFocus={e=>e.target.style.borderColor='var(--accent)'} onBlur={e=>e.target.style.borderColor='var(--border)'}/></div>
-              <div><Lbl c={editing?'Nova senha (deixe vazio para manter)':'Senha'} err={errs.pass}/><input type="password" value={form.pass} onChange={e=>setForm(f=>({...f,pass:e.target.value}))} placeholder={editing?'••••••••':'Mínimo 4 caracteres'} style={ist} onFocus={e=>e.target.style.borderColor='var(--accent)'} onBlur={e=>e.target.style.borderColor='var(--border)'}/></div>
               <div>
                 <Lbl c="Perfil"/>
                 <div style={{display:'flex',gap:8}}>
@@ -2077,7 +2074,7 @@ function UserManager({currentUser,users,setUsers,onClose}){
                 </div>
               </div>
               <div style={{display:'flex',gap:8,marginTop:4}}>
-                {editing&&<button onClick={()=>{setEditing(null);setForm({name:'',email:'',pass:'',role:'editor'});setErrs({});}} style={{flex:1,padding:'9px',borderRadius:8,background:'transparent',border:'1px solid var(--border)',color:'var(--txt2)',fontSize:12,fontWeight:600,cursor:'pointer'}}>Cancelar</button>}
+                {editing&&<button onClick={()=>{setEditing(null);setForm({name:'',email:'',role:'editor'});setErrs({});}} style={{flex:1,padding:'9px',borderRadius:8,background:'transparent',border:'1px solid var(--border)',color:'var(--txt2)',fontSize:12,fontWeight:600,cursor:'pointer'}}>Cancelar</button>}
                 <button onClick={save} style={{flex:2,padding:'9px',borderRadius:8,background:'linear-gradient(135deg,var(--accent),var(--cyan))',border:'none',color:'#fff',fontSize:13,fontWeight:700,cursor:'pointer'}}>
                   {editing?'Salvar alterações':'Criar usuário'}
                 </button>
@@ -2900,7 +2897,7 @@ function AppMain({currentUser,onLogout}){
         setNextId(lastIdRef.current+1);
         // sempre resetar: ao trocar de time, chaves ausentes nao podem herdar (e gravar) dados do time anterior
         setIStatus(is&&typeof is==='object'&&!Array.isArray(is)?is:{});
-        if(u&&Array.isArray(u)&&u.length>0)setUsers(u);
+        if(u&&Array.isArray(u)&&u.length>0)setUsers(u.map(({pass,...x})=>x));
         setTipos(tp&&typeof tp==='object'&&!Array.isArray(tp)?tp:{});
         setParents(pa&&typeof pa==='object'&&!Array.isArray(pa)?pa:{});
         setOrdem(od&&typeof od==='object'&&!Array.isArray(od)?od:{});
