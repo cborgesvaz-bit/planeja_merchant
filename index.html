@@ -410,6 +410,9 @@ const COLS = [
 ];
 const DEV = new Set(['Inicio do desenvolvimento', 'Desenvolvimento em andamento']);
 const FILL = 'Seguindo com o desenvolvimento';
+const BLOCK = 'Card bloqueado';
+const UNBLOCK = 'Card desbloqueado';
+const isBlock = s => s.startsWith(BLOCK);
 
 const MES = {jan:1,fev:2,feb:2,mar:3,abr:4,apr:4,mai:5,may:5,jun:6,jul:7,ago:8,aug:8,set:9,sep:9,out:10,oct:10,nov:11,dez:12,dec:12};
 
@@ -433,6 +436,14 @@ function findDate(line, fallbackYear) {
   }
   m = line.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
   if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+  // Formato em inglês: "October 20, 2025" / "Oct 20"
+  m = line.match(/\b([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b,?(?:\s+(\d{4}))?/i);
+  if (m && MES[m[1].toLowerCase()]) return new Date(m[3] ? +m[3] : fallbackYear, MES[m[1].toLowerCase()] - 1, +m[2]);
+  // Relativos do Jira
+  const low = line.toLowerCase();
+  const now = new Date(); now.setHours(0, 0, 0, 0);
+  if (/\b(hoje|today)\b/.test(low)) return now;
+  if (/\b(ontem|yesterday)\b/.test(low)) return addDays(now, -1);
   return null;
 }
 
@@ -466,10 +477,22 @@ function parseBoardLog(raw, { year = new Date().getFullYear(), extraHolidays = [
   const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   const events = []; // {date, status, seq}
   let cur = null, seq = 0;
-  for (const line of lines) {
-    const d = findDate(line, year);
+  const dates = lines.map(l => findDate(l, year));
+  const isAction = l => /→|->|=>|⟶|\b(criou|created|alterou|changed|adicionou|added|removeu|removed|moveu|moved|sinaliz|flagged)\b/i.test(l);
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li];
+    const d = dates[li];
     if (d) cur = d;
-    if (!cur) continue;
+    // Jira: "Fulano criou o item" vem antes da linha com a data — usa a data seguinte
+    let evDate = d;
+    if (!d && !/→|->|=>|⟶/.test(line) && isAction(line)) {
+      for (let k = li + 1; k <= li + 2 && k < lines.length; k++) {
+        if (dates[k]) { evDate = dates[k]; break; }
+        if (isAction(lines[k])) break;
+      }
+    }
+    if (!evDate) evDate = cur;
+    if (!evDate) continue;
     const low = line.toLowerCase();
     let status = null;
     const arrow = line.split(/→|->|=>|⟶/);
@@ -483,12 +506,20 @@ function parseBoardLog(raw, { year = new Date().getFullYear(), extraHolidays = [
         if (hit) status = hit[1];
       }
     }
-    if (!status && /desbloque/.test(low)) status = 'Desbloqueado';
-    else if (!status && /bloque|blocked/.test(low)) status = 'Bloqueado';
+    if (!status && /\b(criou|created)\b.*\b(item|card|issue|tarefa|hist[óo]ria|work item)\b/.test(low)) status = 'Card criado';
+    else if (!status && (/desbloque|unblock|\bremov(eu|ed|ido)\b.*(sinaliza|flag|impedi|bloque)|(flag|sinaliza\w*|impedimento)\s+(removid|removed)/.test(low))) status = UNBLOCK;
+    else if (!status && /bloque|blocked|impediment|impedimento|sinaliza|flagged|\bflag\b/.test(low)) {
+      const why = line.match(/(?:bloquead[oa]|blocked|impedimento|impediment|motivo|reason)\s*[:\-–(]\s*([^)]+)\)?/i);
+      status = BLOCK + (why && why[1].trim() ? ` (${why[1].trim()})` : '');
+    }
     else if (!status && /corre[çc][ãa]o/.test(low)) status = 'Correção';
     else if (!status && /folga/.test(low)) status = 'Folga';
     else if (!status && /feriado/.test(low)) status = 'Feriado';
-    if (status) events.push({ date: new Date(cur), status, seq: seq++ });
+    if (!status) continue;
+    // Mesmo bloqueio descrito em duas linhas (sinalizador + motivo): mantém um, com o motivo
+    const prev = events[events.length - 1];
+    if (prev && isBlock(status) && isBlock(prev.status) && key(prev.date) === key(evDate)) { if (status.length > prev.status.length) prev.status = status; continue; }
+    events.push({ date: new Date(evDate), status, seq: seq++ });
   }
   if (!events.length) return { text: '', events: 0 };
 
@@ -503,11 +534,11 @@ function parseBoardLog(raw, { year = new Date().getFullYear(), extraHolidays = [
   for (let i = 0; i < chrono.length; i++) {
     const e = chrono[i];
     if (DEV.has(e.status)) started = true;
-    if (e.status === 'Bloqueado') blocked = true;
-    if (e.status === 'Desbloqueado') blocked = false;
+    if (isBlock(e.status)) blocked = true;
+    if (e.status === UNBLOCK) blocked = false;
     const next = chrono[i + 1];
     if (!next || !started || blocked) continue;
-    if (!(DEV.has(e.status) || e.status === 'Desbloqueado' || e.status === 'Correção')) continue;
+    if (!(DEV.has(e.status) || e.status === UNBLOCK || e.status === 'Correção')) continue;
     for (let d = addDays(e.date, 1); d < next.date; d = addDays(d, 1)) {
       if (isBusinessDay(d, extra)) out.push({ date: new Date(d), status: FILL, ord: e.ord + 0.5 });
     }
@@ -515,8 +546,8 @@ function parseBoardLog(raw, { year = new Date().getFullYear(), extraHolidays = [
   // Bloqueio: apenas início e fim
   let inBlock = false;
   const finalList = out.sort((a, b) => (a.date - b.date) || (a.ord - b.ord)).filter(e => {
-    if (e.status === 'Bloqueado') { if (inBlock) return false; inBlock = true; return true; }
-    if (e.status === 'Desbloqueado') { inBlock = false; return true; }
+    if (isBlock(e.status)) { if (inBlock) return false; inBlock = true; return true; }
+    if (e.status === UNBLOCK) { if (!inBlock) return false; inBlock = false; return true; }
     return !inBlock;
   });
   // Remove duplicados consecutivos idênticos no mesmo dia
