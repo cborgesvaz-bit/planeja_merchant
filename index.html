@@ -3159,7 +3159,7 @@ function AppMain({currentUser,onLogout}){
       {showIM&&<InitiativeManager tasks={tasks} setTasks={setTasks} iStatus={iStatus} setIStatus={canEdit?setIStatus:null} statusProduto={statusProduto} onClose={()=>setShowIM(false)}/>}
       {showTeamMgr&&<TeamManager teams={teams} setTeams={setTeams} teamId={validTeamId} setTeamId={setTeamId} onClose={()=>setShowTeamMgr(false)}/>}
       {showUserMgr&&<UserManager currentUser={currentUser} users={users} setUsers={setUsers} onClose={()=>setShowUserMgr(false)}/>}
-      {showRespMgr&&<ResponsavelManager ctl={respsCtl} teamId={validTeamId} teamNome={team?team.nome:''} teams={teams} setTeamId={setTeamId} tasks={tasks} setTasks={setTasks} canEdit={canEdit} onClose={()=>setShowRespMgr(false)}/>}
+      {showRespMgr&&<ResponsavelManager ctl={respsCtl} teamId={validTeamId} teamNome={team?team.nome:''} teams={teams} setTeamId={setTeamId} tasks={tasks} setTasks={setTasks} iStatus={iStatus} canEdit={canEdit} onClose={()=>setShowRespMgr(false)}/>}
       {bulkCreate&&<BulkCreateModal grupo={bulkCreate} onSave={handleMultiSave} onClose={()=>setBulkCreate(null)} nextId={nextId} allResp={resps}/>}
     </div>
   );
@@ -3168,7 +3168,9 @@ function AppMain({currentUser,onLogout}){
 
 /* ── Responsavel Manager ──────────────────────────────── */
 
-function ResponsavelManager({ctl,onClose,teamId,teamNome,teams=[],setTeamId,tasks=[],setTasks,canEdit=true}){
+function ResponsavelManager({ctl,onClose,teamId,teamNome,teams=[],setTeamId,tasks=[],setTasks,iStatus={},canEdit=true}){
+  // tarefas do Histórico guardam o responsável original mesmo após exclusão/movimentação
+  const isHist=t=>DONE.includes(t.s)||initView(iStatus[t.g])==='historico';
   const{resps,loading,error,add,remove,rename,reload}=ctl;
   const[newName,setNewName]=useState('');
   const[bulk,setBulk]=useState('');
@@ -3190,17 +3192,19 @@ function ResponsavelManager({ctl,onClose,teamId,teamNome,teams=[],setTeamId,task
     const m={};
     (tasks||[]).forEach(t=>{
       respList(t.r).forEach(r=>{
-        if(!m[r])m[r]={total:0,ativas:0};
+        if(!m[r])m[r]={total:0,ativas:0,hist:0,mut:0};
         m[r].total++;
+        if(isHist(t))m[r].hist++;else m[r].mut++;
         if(!ATIVOS.includes(t.s))m[r].ativas++;
       });
     });
     return m;
-  },[tasks]);
+  },[tasks,iStatus]);
 
-  // pessoas que aparecem em tarefas mas nao estao cadastradas no quadro do time
+  // pessoas que aparecem em tarefas ATIVAS mas nao estao cadastradas no quadro do time
+  // (nomes só no Histórico são registro, não órfãos)
   const orfaos=useMemo(()=>
-    Object.keys(carga).filter(n=>!resps.some(r=>r.toLowerCase()===n.toLowerCase()))
+    Object.keys(carga).filter(n=>carga[n].mut>0&&!resps.some(r=>r.toLowerCase()===n.toLowerCase()))
       .sort((a,b)=>a.localeCompare(b,'pt-BR'))
   ,[carga,resps]);
 
@@ -3215,7 +3219,7 @@ function ResponsavelManager({ctl,onClose,teamId,teamNome,teams=[],setTeamId,task
   };
   const cascadeReassign=(nome,destino)=>{
     if(!setTasks)return;
-    setTasks(prev=>prev.map(t=>hasResp(t,nome)?{...t,r:respJoin(respList(t.r).map(x=>x===nome?(destino||''):x))}:t));
+    setTasks(prev=>prev.map(t=>hasResp(t,nome)&&!isHist(t)?{...t,r:respJoin(respList(t.r).map(x=>x===nome?(destino||''):x))}:t));
   };
 
   const doAdd=async(nome)=>{
@@ -3256,8 +3260,8 @@ function ResponsavelManager({ctl,onClose,teamId,teamNome,teams=[],setTeamId,task
     if(error){setErr(error.message);setConfirmDel(null);return;}
     cascadeReassign(nome,reassign||'');
     setConfirmDel(null);
-    const n=(carga[nome]&&carga[nome].total)||0;
-    setFlash(nome+' removido.'+(n?' '+n+' tarefa(s) '+(reassign?'transferida(s) para '+reassign:'ficaram sem responsavel')+'.':''));
+    const n=(carga[nome]&&carga[nome].mut)||0;const h=(carga[nome]&&carga[nome].hist)||0;
+    setFlash(nome+' removido.'+(n?' '+n+' tarefa(s) '+(reassign?'transferida(s) para '+reassign:'ficaram sem responsavel')+'.':'')+(h?' '+h+' no Histórico mantêm o nome.':''));
   };
 
   const doMove=async()=>{
@@ -3392,9 +3396,9 @@ function ResponsavelManager({ctl,onClose,teamId,teamNome,teams=[],setTeamId,task
                     {isDel&&
                       <div style={{marginTop:10,paddingTop:10,borderTop:'1px dashed var(--border)'}}>
                         <div style={{fontSize:11.5,color:'#DC2626',fontWeight:600,marginBottom:7}}>
-                          Excluir {r}?{c.total?` ${c.total} tarefa(s) estão atribuídas a esta pessoa.`:''}
+                          Excluir {r}?{c.mut?` ${c.mut} tarefa(s) ativa(s) estão atribuídas a esta pessoa.`:''}{c.hist?` As ${c.hist} do Histórico mantêm o nome.`:''}
                         </div>
-                        {c.total>0&&
+                        {c.mut>0&&
                           <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:8}}>
                             <span style={{fontSize:11,color:'var(--txt2)',whiteSpace:'nowrap'}}>Transferir para:</span>
                             <select value={confirmDel.reassign} onChange={e=>setConfirmDel(d=>({...d,reassign:e.target.value}))}
@@ -3426,7 +3430,7 @@ function ResponsavelManager({ctl,onClose,teamId,teamNome,teams=[],setTeamId,task
                         </div>
                         <div style={{fontSize:10.5,color:'var(--txt3)',marginBottom:8}}>
                           {moving.modo==='mover'
-                            ?'Mover remove a pessoa deste time; as tarefas dela aqui ficam sem responsável.'
+                            ?'Mover remove a pessoa deste time; as tarefas ativas dela aqui ficam sem responsável (as do Histórico mantêm o nome).'
                             :'Copiar mantém a pessoa nos dois quadros. As tarefas não são alteradas.'}
                         </div>
                         <div style={{display:'flex',gap:6}}>
