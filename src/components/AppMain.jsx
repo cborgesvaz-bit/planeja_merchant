@@ -6,6 +6,7 @@ import { DashboardView } from './DashboardView';
 import { DependenciasRiscosView } from './DependenciasRiscosView';
 import { Drawer } from './Drawer';
 import { HistoricoView } from './HistoricoView';
+import { OneOnOneView } from './OneOnOneView';
 import { InitiativeManager } from './InitiativeManager';
 import { DEFAULT_RESP, ResponsavelManager } from './ResponsavelManager';
 import { Timeline } from './Timeline';
@@ -117,6 +118,7 @@ export function AppMain({currentUser,onLogout}){
     ['backlog','Backlog','🗒️'],
     ['depriscos','Dependências & Riscos','🔗'],
     ['historico','Histórico','✅'],
+    ['oneonone','1:1','💬'],
   ];
   const viewLbl=(VIEWS.find(v=>v[0]===view)||[,'Planeja Merchant'])[1];
 
@@ -189,6 +191,7 @@ export function AppMain({currentUser,onLogout}){
             :view==='timeline'?<Timeline tasks={boardTasks} setTasks={setTasks} iStatus={iStatus} setIStatus={setIStatus}/>
             :view==='backlog'?<BacklogView tasks={tasks} iStatus={iStatus} statusProduto={statusProduto} setIStatus={canEdit?setIStatus:null} openCreate={canEdit?openCreate:null} openEdit={canEdit?openEdit:null}/>
             :view==='depriscos'?<DependenciasRiscosView tasks={tasks} deps={deps} setDeps={setDeps} riscos={riscos} setRiscos={setRiscos} allG={allG} canEdit={canEdit}/>
+            :view==='oneonone'?<OneOnOneView resps={resps} canEdit={canEdit} notify={setToast}/>
             :<HistoricoView tasks={historicoTasks} setTasks={setTasks} openEdit={openEdit} iStatus={iStatus} setIStatus={canEdit?setIStatus:null} statusProduto={statusProduto} openBulkCreate={canEdit?setBulkCreate:null} canEdit={canEdit}/>}
         </div>
       </div>

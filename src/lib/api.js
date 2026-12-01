@@ -131,3 +131,28 @@ export async function dbSet(key, value) {
     .upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' });
   check('dbSet:' + key, error);
 }
+
+/* ── 1:1s (tabela privada por autor — ver sql/one_on_ones.sql) ── */
+export async function loadOneOnOnes() {
+  const { data, error } = await supabase
+    .from('one_on_ones')
+    .select('id,pessoa,data,resumo,topicos')
+    .order('data', { ascending: false });
+  check('loadOneOnOnes', error);
+  return data || [];
+}
+
+export async function saveOneOnOne(rec) {
+  const row = { pessoa: rec.pessoa, data: rec.data, resumo: rec.resumo || '', topicos: rec.topicos || '' };
+  const q = rec.id
+    ? supabase.from('one_on_ones').update({ ...row, updated_at: new Date().toISOString() }).eq('id', rec.id)
+    : supabase.from('one_on_ones').insert(row);
+  const { data, error } = await q.select('id,pessoa,data,resumo,topicos').single();
+  check('saveOneOnOne', error);
+  return data;
+}
+
+export async function deleteOneOnOne(id) {
+  const { error } = await supabase.from('one_on_ones').delete().eq('id', id);
+  check('deleteOneOnOne', error);
+}
