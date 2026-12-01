@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { SC, TIPO_CFG } from '../lib/constants';
 import { sortLog } from '../lib/utils';
+import { parseBoardLog } from '../lib/boardLog';
 
 export function Drawer({open,onClose,onSave,grupos,allResp,editing,tipos={}}){
   const preGroup=editing&&editing._preGroup?editing._preGroup:null;
@@ -13,12 +14,19 @@ export function Drawer({open,onClose,onSave,grupos,allResp,editing,tipos={}}){
   const[entry,setEntry]=useState('');
   const[errs,setErrs]=useState({});
   const[tab,setTab]=useState('d');
+  const[rawLog,setRawLog]=useState('');
+  const[logMsg,setLogMsg]=useState('');
+  const gerarTimeline=()=>{
+    const{text,events}=parseBoardLog(rawLog);
+    if(!text){setLogMsg('Nenhuma movimentação reconhecida no log.');return;}
+    setEntry(text);setLogMsg(`${events} movimentações convertidas — revise abaixo.`);
+  };
   const ref=useRef(null);
   const today=()=>new Date().toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
 
   useEffect(()=>{
     if(!open)return;
-    setErrs({});setTab('d');
+    setErrs({});setTab('d');setRawLog('');setLogMsg('');
     if(preGroup){
       setForm({t:'',c:'',v:'',s:'Nao Iniciado',r:'',g:preGroup,ng:'',tipo:'Tarefa'});
       setGmode('ex');setMrList(['']);setHist('');setEntry('');
@@ -151,6 +159,15 @@ export function Drawer({open,onClose,onSave,grupos,allResp,editing,tipos={}}){
           )}
           {tab==='l'&&(
             <React.Fragment>
+              <div style={{marginBottom:16,padding:12,borderRadius:8,border:'1px dashed var(--border)',background:'var(--bg)'}}>
+                <div style={{fontSize:10,fontWeight:700,color:'var(--txt3)',textTransform:'uppercase',letterSpacing:.8,marginBottom:5}}>Importar log do card (Jira, Trello...)</div>
+                <div style={{fontSize:10,color:'var(--txt3)',marginBottom:6}}>Cole o histórico de movimentações. Gera a linha do tempo só com dias úteis (sem fins de semana e feriados).</div>
+                <textarea value={rawLog} onChange={e=>setRawLog(e.target.value)} placeholder={'02/04/2026 Ready for DEV → In Progress\n07/04/2026 In Progress → Testing'} rows={4} style={{...ist,resize:'vertical',fontFamily:'monospace',fontSize:11}} onFocus={e=>e.target.style.borderColor='var(--accent)'} onBlur={e=>e.target.style.borderColor='var(--border)'}/>
+                <div style={{display:'flex',alignItems:'center',gap:8,marginTop:7}}>
+                  <button type="button" onClick={gerarTimeline} disabled={!rawLog.trim()} style={{padding:'6px 12px',borderRadius:7,fontSize:12,fontWeight:600,cursor:rawLog.trim()?'pointer':'not-allowed',border:'1px solid rgba(34,211,238,.4)',background:'rgba(34,211,238,.1)',color:'var(--cyan)',opacity:rawLog.trim()?1:.5}}>Gerar linha do tempo</button>
+                  {logMsg&&<span style={{fontSize:10,color:'var(--txt3)'}}>{logMsg}</span>}
+                </div>
+              </div>
               <div style={{marginBottom:16}}>
                 <div style={{fontSize:10,fontWeight:700,color:'var(--txt3)',textTransform:'uppercase',letterSpacing:.8,marginBottom:5}}>{isEdit?'Nova entrada (ao topo)':'Registro inicial'}</div>
                 <div style={{fontSize:10,color:'var(--txt3)',marginBottom:6}}>Formato: DD/MM - descricao</div>
