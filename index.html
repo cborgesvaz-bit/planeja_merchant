@@ -626,7 +626,7 @@ function exportXLSX(tasks,parents={},tipos={}){
       'Tipo':tipos[t.id]||'Tarefa',
       'Tarefa pai':(()=>{const p=parentOf(parents,t.id);const pt=p!==null?tasks.find(x=>x.id===p):null;return pt?pt.t:'';})(),
       'Responsaveis':respList(t.r).join(' | '),
-      'Versao':t.v,
+      'GMUD':t.v,
       'Acompanhamento':t.a,
       'Link MR':t.mr,
     }));
@@ -875,7 +875,7 @@ function Drawer({open,onClose,onSave,grupos,allResp,editing,tipos={},parents={},
               </div>
               <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,marginBottom:16}}>
                 <div><Lbl c="Card"/><input value={form.c} onChange={e=>set('c',e.target.value)} placeholder="STK-A1B2" style={ist} onFocus={e=>e.target.style.borderColor='var(--accent)'} onBlur={e=>e.target.style.borderColor='var(--border)'}/></div>
-                <div><Lbl c="Versao"/><input value={form.v} onChange={e=>set('v',e.target.value)} placeholder="v0.11.0" style={ist} onFocus={e=>e.target.style.borderColor='var(--accent)'} onBlur={e=>e.target.style.borderColor='var(--border)'}/></div>
+                <div><Lbl c="GMUD"/><input value={form.v} onChange={e=>set('v',e.target.value)} placeholder="Número da GMUD" style={ist} onFocus={e=>e.target.style.borderColor='var(--accent)'} onBlur={e=>e.target.style.borderColor='var(--border)'}/></div>
               </div>
               <div style={{marginBottom:16}}>
                 <Lbl c="Status" req err={errs.s}/>
@@ -1236,7 +1236,7 @@ function BoardView({tasks,setTasks,openCreate,openEdit,iStatus={},setIStatus,ope
                   <th style={{padding:'10px 8px',width:36,borderBottom:'1px solid var(--border)',borderTop:'1px solid var(--border)',background:'var(--bg2)',textAlign:'center'}}>
                     <input type="checkbox" checked={gtasks.length>0&&gtasks.every(t=>selected.has(t.id))} onChange={()=>selAll(gtasks.map(t=>t.id))} style={{cursor:'pointer',width:14,height:14,accentColor:'var(--accent)'}}/>
                   </th>
-                  {[['c',<Ic n="card"/>,'Card',110],['t',<Ic n="task"/>,'Tarefa',null],['s',<Ic n="status"/>,'Status',175],['r',<Ic n="person"/>,'Responsavel',130],['v',<Ic n="tag"/>,'Versao',90]].map(([col,icon,lbl,w])=>(
+                  {[['c',<Ic n="card"/>,'Card',110],['t',<Ic n="task"/>,'Tarefa',null],['s',<Ic n="status"/>,'Status',175],['r',<Ic n="person"/>,'Responsavel',130],['v',<Ic n="tag"/>,'GMUD',90]].map(([col,icon,lbl,w])=>(
                     <th key={col} style={{...thSt(col),...(w?{width:w}:{})}} onClick={()=>toggleSort(col)}>
                       <span style={{display:'inline-flex',alignItems:'center',gap:5,color:'inherit'}}>{icon}<span>{lbl}</span> <SortIcon dir={sortCol===col?sortDir:null}/></span>
                     </th>
