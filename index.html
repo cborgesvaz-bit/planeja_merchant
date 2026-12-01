@@ -358,7 +358,7 @@ function detectPhase(text){
   if(t.includes('prd'))return'PRD';
   if(t.includes('q.a'))return'QA';
   if(t.includes('stg'))return'STG';
-  if(t.includes('liberado mr')||t.includes('mr validado'))return'MR';
+  if(t.includes('liberado mr')||t.includes('mr validado')||t.includes('code review'))return'MR';
   if(t.includes('bloqueado'))return'BLOCKED';
   return'DEV';
 }
@@ -373,10 +373,33 @@ function getTaskDayMap(task){
   const map={};
   const skipFinal=hasDeployPRD(task);
   // Read acompanhamento (Board) — read-only in timeline
-  if(task.a){task.a.split('\n').forEach(line=>{const m=line.match(/^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)/);if(!m)return;if(isIgnoredLine(line))return;if(skipFinal&&isFinalizadoLine(line))return;const date=parseDate(m[1]);if(!date)return;const dk=date.toISOString().slice(0,10);const ph=detectPhase(line);const cl=ph==='CUSTOM'?extractCustomLabel(line):null;const ex=map[dk];if(!ex||PH[ph].pr>PH[ex.ph].pr){map[dk]={ph,cl,lines:[line],src:'board'};}else if(ex.ph===ph){ex.lines.push(line);}});}
+  if(task.a){task.a.split('\n').forEach(line=>{const m=line.match(/^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)/);if(!m)return;if(isIgnoredLine(line))return;if(skipFinal&&isFinalizadoLine(line))return;const date=parseDate(m[1]);if(!date)return;const dk=date.toISOString().slice(0,10);const ph=detectPhase(line);const cl=ph==='CUSTOM'?extractCustomLabel(line):null;const ex=map[dk];
+    // acompanhamento é decrescente: a 1ª linha do dia é a mais recente (fase principal);
+    // phs guarda todas as fases do dia em ordem cronológica (célula dividida)
+    if(!ex){map[dk]={ph,cl,lines:[line],src:'board',phs:[{ph,cl}]};}
+    else{ex.lines.push(line);if(!ex.phs.some(p=>p.ph===ph&&p.cl===cl))ex.phs.unshift({ph,cl});}});}
   // Read plan (Timeline-only) — overrides board for same day
-  if(task.plan){task.plan.split('\n').forEach(line=>{const m=line.match(/^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)/);if(!m)return;if(isIgnoredLine(line))return;if(skipFinal&&isFinalizadoLine(line))return;const date=parseDate(m[1]);if(!date)return;const dk=date.toISOString().slice(0,10);const ph=detectPhase(line);const cl=ph==='CUSTOM'?extractCustomLabel(line):null;map[dk]={ph,cl,lines:[line],src:'plan'};});}
+  if(task.plan){task.plan.split('\n').forEach(line=>{const m=line.match(/^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)/);if(!m)return;if(isIgnoredLine(line))return;if(skipFinal&&isFinalizadoLine(line))return;const date=parseDate(m[1]);if(!date)return;const dk=date.toISOString().slice(0,10);const ph=detectPhase(line);const cl=ph==='CUSTOM'?extractCustomLabel(line):null;map[dk]={ph,cl,lines:[line],src:'plan',phs:[{ph,cl}]};});}
   return map;
+}
+// Para desenhar: estende a última fase de cada evento até o próximo evento
+// (sem passar de hoje e sem estender PRD). Células preenchidas levam fill:true.
+function fillDayMap(map,todayK){
+  const keys=Object.keys(map).sort();
+  const out={...map};
+  for(let i=0;i<keys.length;i++){
+    const a=map[keys[i]];
+    if(a.ph==='PRD')continue;
+    const end=i+1<keys.length?keys[i+1]:'9999-12-31';
+    const d=new Date(keys[i]+'T00:00:00Z');
+    for(;;){
+      d.setUTCDate(d.getUTCDate()+1);
+      const k=d.toISOString().slice(0,10);
+      if(k>=end||k>todayK)break;
+      out[k]={ph:a.ph,cl:a.cl,lines:a.lines,src:a.src,phs:[{ph:a.ph,cl:a.cl}],fill:true,from:keys[i]};
+    }
+  }
+  return out;
 }
 const parseBoardLog=(()=>{
 // "Fofoqueiro do Board": converte log de movimentações de card (Jira, Trello...)
@@ -1558,6 +1581,7 @@ function Timeline({tasks,setTasks,iStatus={},setIStatus,parents={},tipos={},deps
               </div>
               {gtasks.filter(t=>!hideSubs||(t._depth||0)===0).map(task=>{
                 const dmap=getTaskDayMap(task);
+                const fmap=fillDayMap(dmap,todayK);
                 const cfg=SC[task.s]||{};
                 return(
                   <div key={task.id} style={{display:'flex',alignItems:'stretch',minHeight:RH,borderBottom:'1px solid var(--border)'}} onMouseLeave={()=>{if(!cellEd)setTooltip(null);}}>
@@ -1575,7 +1599,7 @@ function Timeline({tasks,setTasks,iStatus={},setIStatus,parents={},tipos={},deps
                           const lastK=keys[keys.length-1];
                           const lastAct=lastK?dmap[lastK]:null;
                           const done=DONE.includes(task.s);
-                          const alcancada=keys.reduce((mx,k)=>Math.max(mx,FLOW_IDX[dmap[k].ph]||0),keys.length?0:-1);
+                          const alcancada=keys.reduce((mx,k)=>Math.max(mx,...(dmap[k].phs||[dmap[k]]).map(p=>FLOW_IDX[p.ph]||0)),keys.length?0:-1);
                           const idx=done?FLOW.length:alcancada;
                           const bloq=task.s==='Bloqueado'||(lastAct&&lastAct.ph==='BLOCKED');
                           const dias=lastK?Math.floor((new Date(todayK)-new Date(lastK))/86400000):null;
@@ -1608,15 +1632,19 @@ function Timeline({tasks,setTasks,iStatus={},setIStatus,parents={},tipos={},deps
                       return allWeeks.slice(ms.si,ms.si+ms.wc).map((w,wi)=>(
                         <React.Fragment key={wi}>{w.days.map(d=>{
                           const dk=d.toISOString().slice(0,10);
-                          const act=dmap[dk];const isM=d.getDay()===1;const isT=dk===todayK;
+                          const act=fmap[dk];const isM=d.getDay()===1;const isT=dk===todayK;
                           const ph=act?PH[act.ph]:null;
-                          const lbl=act?(act.ph==='CUSTOM'&&act.cl?act.cl.slice(0,7):act.ph==='DEV'&&task.r?(respList(task.r)[0]||'').split(' ')[0].slice(0,6):ph.lb):null;
+                          const lblOf=p=>p.ph==='CUSTOM'&&p.cl?p.cl.slice(0,7):p.ph==='DEV'&&task.r?(respList(task.r)[0]||'').split(' ')[0].slice(0,6):PH[p.ph].lb;
+                          const segs=act?(act.phs&&act.phs.length>1?act.phs:[act]):[];
+                          const lbl=act&&segs.length===1?lblOf(act):null;
                           return(
-                            <div key={dk} ref={isT?todayColRef:null} className={act?'gc':''} style={{width:DW,flexShrink:0,position:'relative',background:act?ph.sl:isT?'rgba(34,211,238,.1)':'transparent',borderLeft:isM?'1px solid var(--border2)':'1px solid var(--border)',cursor:'pointer'}}
+                            <div key={dk} ref={isT?todayColRef:null} className={act?'gc':''} style={{width:DW,flexShrink:0,position:'relative',background:act&&segs.length===1?ph.sl:isT?'rgba(34,211,238,.1)':'transparent',borderLeft:isM?'1px solid var(--border2)':'1px solid var(--border)',cursor:'pointer'}}
                               onMouseEnter={e=>{if(act&&!cellEd)setTooltip({task,dk,act,x:e.clientX,y:e.clientY});}}
                               onMouseLeave={()=>{if(!cellEd)setTooltip(null);}}
-                              onClick={e=>{e.stopPropagation();setTooltip(null);const[yyS,mmS,ddS]=dk.split('-');setCellEd({task,dk,act:act||null,x:e.clientX,y:e.clientY,df:ddS+'/'+mmS+'/'+yyS});}}>
-                              {act&&<div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden',pointerEvents:'none'}}><span style={{fontSize:fs(8),fontWeight:700,color:'rgba(0,0,0,.75)',whiteSpace:'nowrap',maxWidth:DW-2,overflow:'hidden',textAlign:'center'}}>{lbl}</span></div>}
+                              onClick={e=>{e.stopPropagation();setTooltip(null);const[yyS,mmS,ddS]=dk.split('-');setCellEd({task,dk,act:act&&!act.fill?act:null,x:e.clientX,y:e.clientY,df:ddS+'/'+mmS+'/'+yyS});}}>
+                              {act&&act.fill&&<div style={{position:'absolute',inset:0,background:'rgba(255,255,255,.45)',pointerEvents:'none'}}/>}
+                              {act&&segs.length>1&&<div title={segs.map(lblOf).join(' → ')} style={{position:'absolute',inset:0,display:'flex',flexDirection:'column',pointerEvents:'none'}}>{segs.map((p,i)=><div key={i} style={{flex:1,background:PH[p.ph].sl,display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden',borderTop:i?'1px solid rgba(255,255,255,.6)':'none'}}><span style={{fontSize:fs(7),fontWeight:700,color:'rgba(0,0,0,.75)',whiteSpace:'nowrap',maxWidth:DW-2,overflow:'hidden'}}>{lblOf(p)}</span></div>)}</div>}
+                              {act&&segs.length===1&&<div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden',pointerEvents:'none'}}><span style={{fontSize:fs(8),fontWeight:700,color:'rgba(0,0,0,.75)',whiteSpace:'nowrap',maxWidth:DW-2,overflow:'hidden',textAlign:'center'}}>{lbl}</span></div>}
                               {isT&&!act&&<div style={{position:'absolute',top:0,bottom:0,left:0,width:1,background:'rgba(34,211,238,.35)'}}/>}
                             </div>
                           );
